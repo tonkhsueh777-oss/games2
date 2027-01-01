@@ -1,0 +1,63 @@
+(()=>{"use strict";
+const D=window.MINNAN,E=D.curriculum.episodes,R=document.querySelector('#app');
+const key='minnan-h5-130-v1',read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let progress=read(key,{}),weak=read(key+'-weak',{}),musicOn=read(key+'-music',false);
+let ep=0,idx=0,score=0,selected=null,heard=false,hint=false,view='home',phase='intro',lang='minnan',storyDone=false,wrong=[],reviewMode=false,reviewList=[],reviewIndex=0,reviewCorrect=[];
+let sound=new Audio(),bg=new Audio(),busy=false,generation=0; sound.preload='auto';bg.loop=true;bg.volume=.045;
+let notice='',track=null,done=null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rare={'𠢕':'gau','𨑨':'tshit','迌':'tho'};
+const char=(c,active=false)=>rare[c]?'<img class="rare" src="assets/hanzi-'+rare[c]+'-'+(active?'active':'plain')+'.png" alt="'+esc(c)+'">':esc(c);
+const text=s=>Array.from(String(s??'')).map(c=>char(c)).join('');
+const q=()=>reviewMode?E[ep].questions.find(v=>v.id===reviewList[reviewIndex]):E[ep].questions[idx];
+const scoreStars=n=>n===10?3:n>=6?2:n>0?1:0,stars=n=>'★'.repeat(n)+'☆'.repeat(3-n);
+const number=n=>String(n+1).padStart(2,'0');
+const music=()=>{if(!musicOn||view==='home'||busy||document.hidden){bg.pause();return}const src=D.music[E[ep].id];if(!src)return;if(!bg.src.endsWith(src)){bg.src=src;bg.volume=.045}bg.play().catch(()=>{})};
+function stop(){generation++;busy=false;sound.pause();sound.onended=null;sound.ontimeupdate=null;sound.onplaying=null;sound.onerror=null;track=null;done=null}
+function noticeText(s){notice=s;const el=document.querySelector('#notice');if(el)el.textContent=s}
+function play(url,cb,tick){
+ stop();bg.pause();let g=generation;busy=true;track=tick;done=cb;noticeText('');
+ sound.src=url;
+ sound.onplaying=()=>{if(g===generation){busy=true;updatePlayback();tick?.(sound.currentTime)}};
+ sound.ontimeupdate=()=>{if(g===generation)tick?.(sound.currentTime)};
+ sound.onended=()=>{if(g!==generation)return;busy=false;track=null;updatePlayback();cb?.();if(!busy)music()};
+ const fail=()=>{if(g!==generation)return;busy=false;updatePlayback();noticeText('浏览器需要点击播放，请轻点重听。');music()};
+ sound.onerror=fail; sound.play().catch(fail);updatePlayback();
+}
+function updatePlayback(){const b=document.querySelector('#play');if(b){b.innerHTML=view==='story'?(busy?'停止朗读':storyDone?'再听一遍':lang==='mandarin'?'播放普通话译文':phase==='intro'?'听完整闽南话故事':'听故事，再听普通话'):'<span class="disc">'+(busy?'■':'▶')+'</span><span class="label">'+(busy?'正在播放…':heard?'重听这一句':'点按听闽南话')+'<small>'+(heard?'已听完，可以答题':'听完后才能选择')+'</small></span><span class="wave">▂▅▇▃▆</span>'}}
+const header=(back,label='')=>'<div class="top"><button data-action="'+back+'">‹ '+(back==='home'?'返回目录':'返回')+'</button><span>'+esc(label)+'</span><button data-action="music" id="music">♪ 配乐'+(musicOn?'开':'关')+'</button></div>';
+const footer=()=>'<div class="footer">薛颖穜作品 · 13篇故事 · 130句<br>AI合成语音，仅供语言学习 · 逐字跟读时间为近似同步<br><a href="https://huggingface.co/Ryanjelly/gua-hang-taigi-tts" target="_blank" rel="noopener">闽南话 Guā-hâng TTS（CC BY-SA 4.0）</a><br><a href="https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh" target="_blank" rel="noopener">普通话 Kokoro（Apache 2.0）</a></div>';
+const bars=(count,max)=>'<div class="progress">'+Array.from({length:max},(_,i)=>'<i class="'+(i<count?'on':'')+'"></i>').join('')+'</div>';
+function show(s){stop();view=s;notice='';render();window.scrollTo(0,0);music()}
+function render(){
+ const e=E[ep],st=D.stories[ep],t=D.timing[ep];
+ if(view==='home'){
+ const total=Object.values(progress).reduce((sum,x)=>sum+(x.passed?10:0),0),doneCount=Object.keys(progress).filter(x=>progress[x].passed).length, next=E.findIndex(x=>!progress[x.id]?.passed);
+ R.innerHTML='<div class="top"><span>一句闽南话 · 生活课堂</span><button data-action="music" id="music">♪ 配乐'+(musicOn?'开':'关')+'</button></div><div class="hero"><img src="'+D.assets.hero+'" alt="闽南话黏土人物场景"><div class="hero-copy"><h1>跟我学说闽南话</h1><small>听一句乡音，学一句生活话</small></div></div><div class="section row"><b>学习进度</b><span class="measure">'+total+' / 130 句</span></div>'+bars(doneCount,13)+'<button class="primary" data-action="lesson" data-i="'+Math.max(0,next)+'">'+(total?'继续学习':'开始130句学习')+' ›</button><div class="twocol section"><button class="secondary" data-action="words">我的词库</button><button class="secondary" data-action="ach">我的成就</button></div><div class="section row"><b>生活主题</b><span class="muted">每组10句 · 选一组开始</span></div><div class="twocol section">'+E.map((x,i)=>'<button class="tile" data-action="lesson" data-i="'+i+'"><span class="num">'+number(i)+'</span><span><span class="lesson">'+esc(x.title)+'</span><span class="meta">'+(progress[x.id]?.passed?'10/10':'0/10')+' '+stars(progress[x.id]?.stars||0)+'</span></span></button>').join('')+'</div>'+footer();return;
+ }
+ if(view==='story'){
+ R.innerHTML=header('home',number(ep)+' '+e.title)+'<img class="scene" src="'+e.cover+'" alt="课程情景"><div class="card"><div class="eyebrow">'+(phase==='intro'?'01 · 情景导入':'03 · 整篇复习')+'</div><h2>'+esc(st.title)+'</h2><div class="muted">'+esc(st.intro)+'</div></div><div class="row"><b id="stage">'+(lang==='mandarin'?'普通话译文':'完整闽南话短文')+'</b><span class="muted" id="line-count">0/'+t.minnan.sentences.length+' 句</span></div><button class="primary" id="play" data-action="storyplay">听完整闽南话故事</button><div class="notice" id="notice">'+esc(notice)+'</div><div class="storyText card" id="prose">'+D.karaoke[ep].lines.map((line,li)=>'<span data-line="'+li+'">'+line.map(([c,i])=>i<0?char(c):'<span data-char="'+i+'">'+char(c)+'</span>').join('')+'</span>').join('')+'</div><div class="meaning" id="meaning"><h3>当前句与普通话解释</h3><strong id="current-line">'+text(t.minnan.sentences[0])+'</strong><p id="translation">'+esc(t.mandarin.sentences[0])+'</p></div><div class="actions"><button id="advance" class="primary" data-action="'+(phase==='intro'?'startquiz':'result')+'" '+(storyDone?'':'disabled')+'>'+(phase==='intro'?'开始十句学习':'查看成绩')+'</button><button class="quiet" data-action="meaning">显示 / 隐藏普通话意思</button></div>'+footer();updatePlayback();return;
+ }
+ if(view==='quiz'){
+ const x=q();if(!x){show('home');return}
+ R.innerHTML=header('home',number(ep)+' '+e.title)+'<div class="row"><span class="eyebrow">'+(reviewMode?'错题复习':'02 · 逐句学习 · 听音辨义')+'</span><b>'+((reviewMode?reviewIndex:idx)+1)+' / '+(reviewMode?reviewList.length:10)+'</b></div>'+bars((reviewMode?reviewIndex:idx)+1,reviewMode?reviewList.length:10)+'<img class="scene" src="'+e.cover+'" alt="课程情景"><button class="listen" id="play" data-action="quizplay"></button><div class="notice" id="notice">'+esc(notice)+'</div><div class="row"><h2>'+esc(x.question)+'</h2><button class="quiet small" data-action="hint">先学这句 ›</button></div>'+(hint?'<div class="meaning"><strong>'+text(x.word)+'</strong><p>'+esc(x.options[x.correct])+'</p></div>':'')+x.options.map((a,i)=>'<button class="option '+(selected!==null?(i===x.correct?'correct':i===selected?'wrong':''):'')+'" data-action="answer" data-i="'+i+'" '+(!heard||selected!==null?'disabled':'')+'><span class="letter">'+String.fromCharCode(65+i)+'</span><span>'+esc(a)+'</span></button>').join('')+(selected!==null?'<div class="feedback"><b>'+(selected===x.correct?'答对了！':'没关系，再记一次')+'</b><div>'+text(x.word)+' · '+esc(x.options[x.correct])+'</div></div><button class="primary" data-action="next">'+((reviewMode?reviewIndex+1===reviewList.length:idx===9)?'完成练习':'下一句 ›')+'</button>':'');updatePlayback();return;
+ }
+ if(view==='result'){
+ R.innerHTML=header('home','学习完成')+'<img class="scene" src="'+e.cover+'" alt="课程情景"><div class="card"><h2 style="text-align:center">'+esc(e.title)+' · 学习完成</h2><div class="stars">'+stars(scoreStars(score))+'</div><p style="text-align:center;font-size:22px;font-weight:800">'+score+' / 10 答对</p><p class="muted" style="text-align:center">听过故事、练过句子，再回到生活里使用这些话。</p></div><div class="actions">'+(wrong.length?'<button class="primary" data-action="review">复习 '+wrong.length+' 个错题</button>':'')+'<button class="primary" data-action="lesson" data-i="'+((ep+1)%13)+'">学习下一课 ›</button><button class="secondary" data-action="home">返回目录</button></div>'+footer();return;
+ }
+ if(view==='words'||view==='ach'){
+ R.innerHTML=header('home',view==='words'?'我的词库':'我的成就')+'<h2>'+(view==='words'?'130句实用闽南话':'十三课学习记录')+'</h2>'+E.map((x,i)=>'<div class="card"><h3>'+number(i)+' '+esc(x.title)+' <span class="badge">'+stars(progress[x.id]?.stars||0)+'</span></h3>'+(view==='words'?x.questions.map((v,j)=>'<div class="word"><div><b>'+text(v.word)+'</b><div class="muted">'+esc(v.options[v.correct])+'</div></div><button class="quiet" data-action="wordplay" data-i="'+i+'" data-j="'+j+'">▶ 听</button></div>').join(''):'<button class="quiet" data-action="lesson" data-i="'+i+'">学习本课</button>')+'</div>').join('')+footer();return;
+ }
+}
+function trackStory(sec){const starts=D.timing[ep][lang].starts;let li=starts.findLastIndex?starts.findLastIndex(t=>t<=sec):starts.reduce((a,t,i)=>t<=sec?i:a,0);li=Math.max(0,li);const l=document.querySelector('#line-count');if(l)l.textContent=(li+1)+'/'+starts.length+' 句';const current=document.querySelector('#current-line'),translate=document.querySelector('#translation');if(current)current.innerHTML=text(D.timing[ep].minnan.sentences[li]||'');if(translate)translate.textContent=D.timing[ep].mandarin.sentences[li]||'';if(lang==='minnan'){const k=D.karaoke[ep].starts;let ci=-1;for(let i=0;i<k.length&&k[i]<=sec;i++)ci=i;document.querySelectorAll('[data-char]').forEach(el=>{let n=+el.dataset.char;el.className=n===ci?'current':n<ci?'read':'';const pic=el.querySelector('img');if(pic){let base=pic.src.replace(/-(plain|active)\.png$/,'');const target=base+'-'+(n===ci?'active':'plain')+'.png';if(pic.src!==target)pic.src=target}})}}
+function endStory(){storyDone=true;const b=document.querySelector('#advance');if(b)b.disabled=false;updatePlayback()}
+function storyPlay(){if(busy){stop();updatePlayback();noticeText('已停止，点击可重听');return}const st=D.stories[ep];if(lang==='mandarin'&&!storyDone){play(st.mandarinAudio,endStory,trackStory);return}lang='minnan';storyDone=false;document.querySelector('#advance').disabled=true;document.querySelector('#stage').textContent='完整闽南话短文';play(st.minnanAudio,()=>{if(phase==='recap'){lang='mandarin';document.querySelector('#stage').textContent='普通话译文';play(st.mandarinAudio,endStory,trackStory)}else endStory()},trackStory)}
+function startLesson(i){ep=i;idx=0;score=0;selected=null;heard=false;hint=false;wrong=[];reviewMode=false;phase='intro';lang='minnan';storyDone=false;show('story')}
+function quizPlay(){if(busy){stop();updatePlayback();return}const x=q();play(x.audio,()=>{heard=true;render()})}
+function startQuiz(){idx=0;selected=null;heard=false;hint=false;reviewMode=false;show('quiz');quizPlay()}
+function next(){if(selected===null)return;stop();selected=null;heard=false;hint=false;if(reviewMode){reviewIndex++;if(reviewIndex===reviewList.length){weak[E[ep].id]=reviewList.filter(id=>!reviewCorrect.includes(id));save(key+'-weak',weak);wrong=weak[E[ep].id];reviewMode=false;show('result');return}}else{idx++;if(idx>=10){phase='recap';lang='minnan';storyDone=false;show('story');return}}render();window.scrollTo(0,0);quizPlay()}
+R.addEventListener('click',ev=>{const b=ev.target.closest('button[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,i=+b.dataset.i;
+ if(a==='home')show('home');else if(a==='music'){musicOn=!musicOn;save(key+'-music',musicOn);b.textContent='♪ 配乐'+(musicOn?'开':'关');music()}else if(a==='lesson')startLesson(i);else if(a==='storyplay')storyPlay();else if(a==='meaning')document.querySelector('#meaning').classList.toggle('hide');else if(a==='startquiz')startQuiz();else if(a==='quizplay')quizPlay();else if(a==='hint'){hint=!hint;render()}else if(a==='answer'&&heard&&selected===null){selected=i;const x=q();if(i===x.correct){if(reviewMode)reviewCorrect.push(x.id);else score++}else if(!reviewMode)wrong.push(x.id);render()}else if(a==='next')next();else if(a==='result'){const prev=progress[E[ep].id];progress[E[ep].id]={score:Math.max(prev?.score||0,score),stars:Math.max(prev?.stars||0,scoreStars(score)),passed:true};weak[E[ep].id]=wrong;save(key,progress);save(key+'-weak',weak);show('result')}else if(a==='review'&&wrong.length){reviewMode=true;reviewList=[...wrong];reviewIndex=0;reviewCorrect=[];selected=null;heard=false;hint=false;show('quiz');quizPlay()}else if(a==='words'||a==='ach')show(a);else if(a==='wordplay')play(E[i].questions[+b.dataset.j].audio,()=>{});
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();bg.pause();updatePlayback()}else music()});render();
+})();
